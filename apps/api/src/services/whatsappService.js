@@ -14,11 +14,11 @@
 // admin's job in Team management (routes/users.js).
 
 import { prisma } from '../db.js';
-import { config, WHATSAPP_MESSAGE_KIND, WHATSAPP_MESSAGE_STATUS } from '../config.js';
+import { config, TASK_STATUS, WHATSAPP_MESSAGE_KIND, WHATSAPP_MESSAGE_STATUS } from '../config.js';
 import { AppError, ValidationError } from '../lib/errors.js';
 import { resolveNotificationTargets } from '../lib/notificationTargets.js';
 import { generateWhatsAppMessageLogId } from '../lib/ids.js';
-import { orgDayOfWeek } from '../lib/time.js';
+import { orgDayOfWeek, today } from '../lib/time.js';
 
 export function isWhatsAppConfigured() {
   return Boolean(config.openwaApiUrl && config.openwaApiKey && config.openwaSessionId);
@@ -251,6 +251,39 @@ export async function sendWelcomeWhatsApp(user) {
 }
 
 /**
+ * `{{key}}` values for the end-of-day "Today's Task Insight" template: the
+ * staff member's own task counts for today (org timezone) — same buckets and
+ * rounded completed/total ratio as reportService.js, all statuses (including
+ * BLOCKED) counted in the total. OpenWA only substitutes keys it's given, so
+ * every value the template references must be here, as a string.
+ */
+async function buildDailyInsightVars(user) {
+  const date = await today();
+  const grouped = await prisma.task.groupBy({
+    by: ['status'],
+    where: { userId: user.userId, taskDate: date, deletedAt: null },
+    _count: { _all: true },
+  });
+  const countOf = (status) => grouped.find((g) => g.status === status)?._count._all ?? 0;
+  const total = grouped.reduce((sum, g) => sum + g._count._all, 0);
+  const completed = countOf(TASK_STATUS.COMPLETED);
+  const [y, m, d] = date.split('-').map(Number);
+  return {
+    today_date: new Date(Date.UTC(y, m - 1, d)).toLocaleDateString('en-GB', {
+      day: 'numeric',
+      month: 'short',
+      year: 'numeric',
+      timeZone: 'UTC',
+    }),
+    total_assigned: String(total),
+    completed: String(completed),
+    inprogress: String(countOf(TASK_STATUS.IN_PROGRESS)),
+    pending: String(countOf(TASK_STATUS.PENDING)),
+    completion: String(total > 0 ? Math.round((completed / total) * 100) : 0),
+  };
+}
+
+/**
  * Nudges one staff member who still has an unfinished task at end of day —
  * called by taskCompletionReminderService's sweep. Same
  * schedule-entry-picks-its-own-template shape as sendTaskReminderWhatsApp
@@ -261,10 +294,12 @@ export async function sendWelcomeWhatsApp(user) {
 export async function sendTaskCompletionReminderWhatsApp(user, templateId = null) {
   ensureConfigured();
   const firstName = user.name.split(' ')[0];
+  // Only the template path needs the day's counts — skip the query for the built-in text.
+  const vars = templateId ? { staff_name: firstName, ...(await buildDailyInsightVars(user)) } : null;
   return sendToUser(
     user,
     templateId
-      ? (phone) => sendTemplate(phone, templateId, { staff_name: firstName })
+      ? (phone) => sendTemplate(phone, templateId, vars)
       : (phone) =>
           sendText(
             phone,
