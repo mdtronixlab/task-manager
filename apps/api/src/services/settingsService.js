@@ -10,7 +10,8 @@
 // backup purposes (architecture.md §30) instead of needing a second thing
 // to back up.
 
-import { prisma } from '../db.js';
+import { prisma, rawPrisma } from '../db.js';
+import { runWithOrg, requireOrgId } from '../lib/tenant.js';
 import { ValidationError } from '../lib/errors.js';
 import { logActivity } from '../activityLog.js';
 import { getOrgTimezone } from '../lib/time.js';
@@ -26,13 +27,43 @@ const LOGO_DATA_URI_PATTERN = /^data:image\/(png|jpeg|webp|svg\+xml);base64,([A-
  * taskDate/today() use) — lets the sidebar clock show the organisation's
  * time rather than each viewer's own browser timezone.
  */
-export async function getPublicSettings() {
+export async function getPublicSettings(orgRef) {
+  const org = await resolvePublicOrg(orgRef);
+  if (!org) {
+    return {
+      applicationName: 'Organisation Task Manager',
+      logoUrl: null,
+      timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC',
+      orgId: null,
+    };
+  }
+  return runWithOrg(org.orgId, () => getOrgBranding(org));
+}
+
+/**
+ * Which organization the (unauthenticated) login page is showing: the one
+ * named by `orgRef` (orgId or slug — apps/web passes the last org the
+ * browser used), else the only active org when there's just one, else
+ * none (generic branding).
+ */
+async function resolvePublicOrg(orgRef) {
+  if (orgRef) {
+    const ref = String(orgRef);
+    const org = await rawPrisma.organization.findFirst({ where: { active: true, OR: [{ orgId: ref }, { slug: ref }] } });
+    if (org) return org;
+  }
+  const orgs = await rawPrisma.organization.findMany({ where: { active: true }, take: 2 });
+  return orgs.length === 1 ? orgs[0] : null;
+}
+
+async function getOrgBranding(org) {
   const rows = await prisma.setting.findMany({ where: { key: { in: ['APPLICATION_NAME', 'APP_LOGO'] } } });
   const byKey = Object.fromEntries(rows.map((r) => [r.key, r.value]));
   return {
-    applicationName: byKey.APPLICATION_NAME || 'Organisation Task Manager',
+    applicationName: byKey.APPLICATION_NAME || org.name,
     logoUrl: byKey.APP_LOGO || null,
     timezone: await getOrgTimezone(),
+    orgId: org.orgId,
   };
 }
 
@@ -65,7 +96,7 @@ export async function updateLogo(currentUser, dataUri) {
   }
 
   await prisma.setting.upsert({
-    where: { key: 'APP_LOGO' },
+    where: { orgId_key: { orgId: requireOrgId(), key: 'APP_LOGO' } },
     update: { value: dataUri, description: 'Application logo (data URI)' },
     create: { key: 'APP_LOGO', value: dataUri, description: 'Application logo (data URI)' },
   });

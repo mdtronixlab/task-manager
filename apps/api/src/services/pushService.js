@@ -65,9 +65,15 @@ export async function saveSubscription(currentUser, subscription) {
   const p256dh = requireString(subscription?.keys?.p256dh, 'keys.p256dh');
   const auth = requireString(subscription?.keys?.auth, 'keys.auth');
 
+  // One browser belongs to one person per organization: if someone else in
+  // this org last used this browser, hand the endpoint over. (The same
+  // browser can still be subscribed in other orgs the person belongs to —
+  // those are separate rows, since each org's `users` row is separate.)
+  await prisma.pushSubscription.deleteMany({ where: { endpoint, userId: { not: currentUser.userId } } });
+
   return prisma.pushSubscription.upsert({
-    where: { endpoint },
-    update: { userId: currentUser.userId, p256dh, auth },
+    where: { userId_endpoint: { userId: currentUser.userId, endpoint } },
+    update: { p256dh, auth },
     create: {
       subscriptionId: await generatePushSubscriptionId(),
       userId: currentUser.userId,

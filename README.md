@@ -69,6 +69,36 @@ First deploy creates the Pages project; the live URL is
 because routing (`react-router`'s `BrowserRouter`) is client-side, so a
 direct link or refresh on e.g. `/dashboard` would otherwise 404 on Pages.
 
+## Multiple organizations
+
+One deployment serves any number of organizations. Each has its own staff,
+tasks, departments, categories, settings (name, logo, timezone, WhatsApp
+schedule) and reminders, and nobody can see another organization's data.
+
+- **Platform admins** (`PLATFORM_ADMIN_EMAILS`, default `BOOTSTRAP_ADMIN_EMAIL`)
+  create and deactivate organizations in **Settings > Organizations**, and are
+  the only ones who can back up or restore the database (it holds every org).
+- Each new organization gets a first **Super Admin** by email. They sign in
+  with Google and add their own team from **Settings > Team**, same as before.
+- One Google account can belong to several organizations, with a different
+  role in each. People in more than one org get an organization switcher in
+  the profile menu.
+- WhatsApp uses the one shared OpenWA number from the API's env; schedules and
+  templates are per organization.
+
+How isolation works: the web app sends the chosen org as an `X-Org-Id`
+header; `middleware/auth.js` checks the signed-in email is an active member
+of it, then runs the request inside that org's context. `src/db.js`'s
+`prisma` client (`src/lib/tenant.js`) adds `orgId` to every query on an
+org-owned table and throws if one runs with no org context. Cross-org code
+uses `rawPrisma` explicitly. The reminder schedulers run once per active org
+(`src/lib/orgs.js`). `npm run test:multi-org -w api` checks isolation against
+a disposable database copy (see the test file's header).
+
+Upgrading an existing install: the `multi_organization` migration moves all
+existing data into the first organization (`ORG_000001`, named after the
+current app name). Nothing is deleted. Take a backup first.
+
 ## Docker
 
 An alternative to the split Cloudflare Pages + separate Node host deployment

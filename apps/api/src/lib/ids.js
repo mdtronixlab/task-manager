@@ -3,7 +3,7 @@
 // `counters` table; the upsert + increment runs inside a transaction so two
 // concurrent requests can never be handed the same ID.
 
-import { prisma } from '../db.js';
+import { rawPrisma as prisma } from '../db.js';
 import { ID_PREFIX } from '../config.js';
 
 /**
@@ -33,3 +33,4 @@ export const generateDepartmentId = () => generateId(ID_PREFIX.DEPARTMENT, 'DEPA
 export const generateLogId = () => generateId(ID_PREFIX.LOG, 'LOG');
 export const generatePushSubscriptionId = () => generateId(ID_PREFIX.PUSH_SUBSCRIPTION, 'PUSH_SUBSCRIPTION');
 export const generateWhatsAppMessageLogId = () => generateId(ID_PREFIX.WHATSAPP_MESSAGE, 'WHATSAPP_MESSAGE');
+export const generateOrganizationId = () => generateId(ID_PREFIX.ORGANIZATION, 'ORGANIZATION');

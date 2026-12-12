@@ -146,9 +146,9 @@ export async function createUser(currentUser, data = {}) {
     departmentId = data.departmentId;
   }
 
-  const existing = await prisma.user.findUnique({ where: { email } });
+  const existing = await prisma.user.findFirst({ where: { email } });
   if (existing) {
-    throw ValidationError('A user with this email is already registered.');
+    throw ValidationError('A user with this email is already a member of this organization.');
   }
 
   const user = await prisma.user.create({

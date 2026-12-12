@@ -1,6 +1,6 @@
 import { Router, raw } from 'express';
 import { ROLES } from '../config.js';
-import { authenticate, requireRole } from '../middleware/auth.js';
+import { authenticate, requireRole, requirePlatformAdmin } from '../middleware/auth.js';
 import { success } from '../lib/response.js';
 import { getPublicSettings, updateLogo } from '../services/settingsService.js';
 import { createBackupFile, deleteBackupFile, restoreFromBackup, createReadStream, MAX_RESTORE_BYTES } from '../services/backupService.js';
@@ -13,7 +13,7 @@ const router = Router();
 // below, not router.use(authenticate), unlike this project's other routers.
 router.get('/public', async (req, res, next) => {
   try {
-    res.json(success(await getPublicSettings()));
+    res.json(success(await getPublicSettings(req.query.org)));
   } catch (err) {
     next(err);
   }
@@ -42,10 +42,11 @@ router.patch('/logo', authenticate, requireRole(ROLES.SUPER_ADMIN), async (req, 
 // architecture.md §30 Backup Strategy — self-service instead of (or
 // alongside) an ops-level cron copy. Not the {success,data} JSON envelope:
 // this returns a file, same reasoning as reports.js's /export.
-router.get('/backup', authenticate, requireRole(ROLES.SUPER_ADMIN), async (req, res, next) => {
+// Whole-database file (every organization) — platform admins only.
+router.get('/backup', requirePlatformAdmin, async (req, res, next) => {
   let file;
   try {
-    file = await createBackupFile(req.user);
+    file = await createBackupFile(null);
   } catch (err) {
     return next(err);
   }
@@ -67,12 +68,11 @@ router.get('/backup', authenticate, requireRole(ROLES.SUPER_ADMIN), async (req, 
 // express's own raw() body parser, scoped to just this route, covers it.
 router.post(
   '/restore',
-  authenticate,
-  requireRole(ROLES.SUPER_ADMIN),
+  requirePlatformAdmin,
   raw({ type: '*/*', limit: MAX_RESTORE_BYTES }),
   async (req, res, next) => {
     try {
-      await restoreFromBackup(req.user, req.body);
+      await restoreFromBackup({ email: req.platformAdminEmail, userId: 'platform-admin' }, req.body);
     } catch (err) {
       return next(err);
     }

@@ -1,6 +1,24 @@
 import { createContext, useContext, useEffect, useState, useCallback } from 'react'
 import { subscribeToAuthState, signInWithGoogle, signOut, isFirebaseConfigured } from '../services/auth'
 import { getCurrentUser, ApiError } from '../services/api'
+import { getCurrentOrgId, setCurrentOrgId } from '../services/currentOrg'
+
+/**
+ * /users/me for the remembered organization. If that org no longer works
+ * for this person (removed, deactivated), forget it and fall back to their
+ * default org instead of locking them out.
+ */
+async function loadCurrentUser() {
+  try {
+    return await getCurrentUser()
+  } catch (err) {
+    if (getCurrentOrgId() && err instanceof ApiError && err.status === 403) {
+      setCurrentOrgId(null)
+      return getCurrentUser()
+    }
+    throw err
+  }
+}
 
 const AuthContext = createContext(null)
 
@@ -35,7 +53,10 @@ export function AuthProvider({ children }) {
 
       setStatus(STATUS.AUTHENTICATING)
       try {
-        const user = await getCurrentUser()
+        const user = await loadCurrentUser()
+        // Remember which org the server resolved (multi-org) — every later
+        // API call sends it as X-Org-Id.
+        if (user.organization?.orgId) setCurrentOrgId(user.organization.orgId)
         setAppUser(user)
         setError(null)
         setStatus(STATUS.AUTHENTICATED)
@@ -73,6 +94,13 @@ export function AuthProvider({ children }) {
 
   const signOutUser = useCallback(() => signOut(), [])
 
+  // Multi-org: switching reloads the app so every page, cache and the
+  // branding start fresh in the new organization.
+  const switchOrganization = useCallback((orgId) => {
+    setCurrentOrgId(orgId)
+    window.location.assign('/dashboard')
+  }, [])
+
   const value = {
     status,
     appUser,
@@ -80,6 +108,7 @@ export function AuthProvider({ children }) {
     isAuthenticated: status === STATUS.AUTHENTICATED,
     signIn,
     signOut: signOutUser,
+    switchOrganization,
   }
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>

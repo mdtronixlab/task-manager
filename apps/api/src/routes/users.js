@@ -11,7 +11,14 @@ router.use(authenticate);
 
 router.get('/me', async (req, res, next) => {
   try {
-    res.json(success(await getCurrentUser(req.user)));
+    const me = await getCurrentUser(req.user);
+    // Multi-org: which org this session is in, every org the person can
+    // switch to (apps/web's org switcher), and whether they may manage
+    // organizations (platform admin, config.platformAdminEmails).
+    me.organization = { orgId: req.org.orgId, name: req.org.name, slug: req.org.slug };
+    me.memberships = req.memberships;
+    me.isPlatformAdmin = req.isPlatformAdmin;
+    res.json(success(me));
   } catch (err) {
     next(err);
   }

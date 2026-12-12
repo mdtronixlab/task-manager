@@ -1,10 +1,13 @@
 // Settings service layer (rules.md §34) — architecture.md §13.
 
 import { api, downloadFile, uploadFile } from './api'
+import { getCurrentOrgId } from './currentOrg'
 
 /** GET /api/settings/public — unauthenticated; the login page needs this too. */
 export function getPublicSettings() {
-  return api.get('/api/settings/public')
+  // The last org this browser used, so the login page shows its branding.
+  const orgId = getCurrentOrgId()
+  return api.get(`/api/settings/public${orgId ? `?org=${encodeURIComponent(orgId)}` : ''}`)
 }
 
 /**

@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { LogOut, Bell, BellOff, Send, Download } from 'lucide-react'
+import { LogOut, Bell, BellOff, Send, Download, Building2, Check } from 'lucide-react'
 import ProfileIcon from './ProfileIcon'
 import { usePushNotifications } from '../hooks/usePushNotifications'
 import { usePwaInstall } from '../hooks/usePwaInstall'
@@ -15,7 +15,15 @@ import { usePwaInstall } from '../hooks/usePwaInstall'
  * setting overflow-x implicitly makes overflow-y computed "auto" too (CSS
  * Overflow spec), which would clip a dropdown positioned as a descendant.
  */
-export default function ProfileMenu({ name, email, avatarUrl, onSignOut }) {
+export default function ProfileMenu({
+  name,
+  email,
+  avatarUrl,
+  onSignOut,
+  organization,
+  memberships = [],
+  onSwitchOrganization,
+}) {
   const [open, setOpen] = useState(false)
   const [position, setPosition] = useState(null)
   const [testSent, setTestSent] = useState(false)
@@ -163,7 +171,41 @@ export default function ProfileMenu({ name, email, avatarUrl, onSignOut }) {
               <div className="px-3 py-2">
                 <p className="truncate text-body-sm font-medium text-on-surface">{name || 'Account'}</p>
                 {email && <p className="truncate text-body-sm text-on-surface-variant">{email}</p>}
+                {organization && memberships.length <= 1 && (
+                  <p className="mt-1 flex items-center gap-1.5 truncate text-body-sm text-on-surface-variant">
+                    <Building2 className="size-3.5 shrink-0" aria-hidden="true" />
+                    {organization.name}
+                  </p>
+                )}
               </div>
+
+              {/* Multi-org: only shown to people in more than one organization. */}
+              {memberships.length > 1 && (
+                <>
+                  <div role="separator" className="my-1 h-px bg-outline-variant/30" />
+                  <p className="px-3 pt-1 text-body-sm font-medium text-on-surface-variant">Organization</p>
+                  {memberships.map((m) => {
+                    const isCurrent = m.orgId === organization?.orgId
+                    return (
+                      <button
+                        key={m.orgId}
+                        type="button"
+                        role="menuitem"
+                        aria-current={isCurrent ? 'true' : undefined}
+                        onClick={() => {
+                          setOpen(false)
+                          if (!isCurrent) onSwitchOrganization?.(m.orgId)
+                        }}
+                        className="flex w-full items-center gap-2 rounded-md px-3 py-2 text-left text-body-sm text-on-surface transition-colors hover:bg-surface-container-highest focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                      >
+                        <Building2 className="size-4 shrink-0" aria-hidden="true" />
+                        <span className="min-w-0 flex-1 truncate">{m.name}</span>
+                        {isCurrent && <Check className="size-4 shrink-0 text-primary" aria-hidden="true" />}
+                      </button>
+                    )
+                  })}
+                </>
+              )}
 
               {(pwa.canInstall || pwa.iosInstructions) && (
                 <>

@@ -9,7 +9,8 @@
     "db:generate": "prisma generate",
     "db:migrate": "prisma migrate dev",
     "db:seed": "node prisma/seed.js",
-    "db:studio": "prisma studio"
+    "db:studio": "prisma studio",
+    "test:multi-org": "node --experimental-test-module-mocks --test test/multiOrg.test.mjs"
   },
   "dependencies": {
     "@prisma/client": "^6.2.1",

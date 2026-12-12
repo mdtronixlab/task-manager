@@ -24,6 +24,7 @@
 import { prisma } from '../db.js';
 import { logActivity } from '../activityLog.js';
 import { ValidationError } from '../lib/errors.js';
+import { requireOrgId } from '../lib/tenant.js';
 
 const SCHEDULE_SETTING_KEYS = {
   taskReminderSchedules: 'WHATSAPP_TASK_REMINDER_SCHEDULES',
@@ -67,7 +68,8 @@ function withMinutes(schedule) {
   return { ...schedule, minutes: timeToMinutes(schedule.time) };
 }
 
-let scheduleCache = null;
+// Per organization, keyed by orgId — each org has its own schedule.
+const scheduleCache = new Map();
 
 /**
  * @return {Promise<{
@@ -80,12 +82,13 @@ let scheduleCache = null;
  *   wording". An empty array means that reminder is off entirely.
  */
 export async function getWhatsAppScheduleSettings() {
-  if (scheduleCache) return scheduleCache;
+  const orgId = requireOrgId();
+  if (scheduleCache.has(orgId)) return scheduleCache.get(orgId);
 
   const rows = await prisma.setting.findMany({ where: { key: { in: Object.values(SCHEDULE_SETTING_KEYS) } } });
   const byKey = Object.fromEntries(rows.map((r) => [r.key, r.value]));
 
-  scheduleCache = {
+  const settings = {
     taskReminderSchedules: parseSchedules(
       byKey[SCHEDULE_SETTING_KEYS.taskReminderSchedules],
       DEFAULT_TASK_REMINDER_SCHEDULES,
@@ -95,12 +98,13 @@ export async function getWhatsAppScheduleSettings() {
       DEFAULT_TASK_COMPLETION_REMINDER_SCHEDULES,
     ).map(withMinutes),
   };
-  return scheduleCache;
+  scheduleCache.set(orgId, settings);
+  return settings;
 }
 
 /** Call after updateWhatsAppScheduleSettings (below already does) so the next read/tick picks up the change. */
 export function clearWhatsAppScheduleSettingsCache() {
-  scheduleCache = null;
+  scheduleCache.delete(requireOrgId());
 }
 
 /** Validates and dedupes (by time, last one wins) one schedule array before it's persisted. */
@@ -121,7 +125,7 @@ function normalizeSchedules(schedules, label) {
 async function saveSchedule(key, schedules, label) {
   const cleaned = normalizeSchedules(schedules, label);
   await prisma.setting.upsert({
-    where: { key },
+    where: { orgId_key: { orgId: requireOrgId(), key } },
     update: { value: JSON.stringify(cleaned) },
     create: {
       key,

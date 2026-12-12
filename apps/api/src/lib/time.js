@@ -12,21 +12,25 @@
 
 import { prisma } from '../db.js';
 import { ValidationError } from './errors.js';
+import { requireOrgId } from './tenant.js';
 
-let timezoneCache = null;
+// Per organization (each org has its own TIMEZONE setting), keyed by orgId.
+const timezoneCache = new Map();
 
 /** @return {Promise<string>} IANA timezone, e.g. "Asia/Kolkata". */
 export async function getOrgTimezone() {
-  if (timezoneCache) return timezoneCache;
+  const orgId = requireOrgId();
+  if (timezoneCache.has(orgId)) return timezoneCache.get(orgId);
 
-  const row = await prisma.setting.findUnique({ where: { key: 'TIMEZONE' } });
-  timezoneCache = row?.value || Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
-  return timezoneCache;
+  const row = await prisma.setting.findFirst({ where: { key: 'TIMEZONE' } });
+  const timeZone = row?.value || Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+  timezoneCache.set(orgId, timeZone);
+  return timeZone;
 }
 
 /** Call after changing the TIMEZONE setting so the next read picks it up. */
 export function clearTimezoneCache() {
-  timezoneCache = null;
+  timezoneCache.clear();
 }
 
 /** @return {Promise<string>} Today's date, YYYY-MM-DD, in the org timezone. */

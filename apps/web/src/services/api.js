@@ -4,6 +4,14 @@
 // Components should call functions from here, never fetch() directly.
 
 import { getIdToken } from './auth'
+import { getCurrentOrgId } from './currentOrg'
+
+/** Adds the selected organization (multi-org) to a request's headers. */
+function withOrg(headers) {
+  const orgId = getCurrentOrgId()
+  if (orgId) headers['X-Org-Id'] = orgId
+  return headers
+}
 
 const API_URL = import.meta.env.VITE_API_URL
 
@@ -21,6 +29,7 @@ async function request(path, { method = 'GET', body } = {}) {
   const headers = { Accept: 'application/json' }
   if (body !== undefined) headers['Content-Type'] = 'application/json'
   if (token) headers.Authorization = `Bearer ${token}`
+  withOrg(headers)
 
   let response
   try {
@@ -75,6 +84,7 @@ export async function downloadFile(path, fallbackName = 'download') {
   const token = await getIdToken()
   const headers = {}
   if (token) headers.Authorization = `Bearer ${token}`
+  withOrg(headers)
 
   let response
   try {
@@ -122,6 +132,7 @@ export async function uploadFile(path, file) {
   const token = await getIdToken()
   const headers = { Accept: 'application/json', 'Content-Type': 'application/octet-stream' }
   if (token) headers.Authorization = `Bearer ${token}`
+  withOrg(headers)
 
   let response
   try {

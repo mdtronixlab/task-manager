@@ -17,6 +17,7 @@ import {
   Eye,
   ChevronLeft,
   ChevronRight,
+  Network,
 } from 'lucide-react'
 import { useAuth } from '../../context/AuthContext'
 import { useBranding } from '../../context/BrandingContext'
@@ -40,6 +41,7 @@ import CategoryFormModal from '../../components/categories/CategoryFormModal'
 import NotificationComposerCard from '../../components/notifications/NotificationComposerCard'
 import WhatsAppSettingsCard from '../../components/settings/WhatsAppSettingsCard'
 import AdminVisibilityCard from '../../components/settings/AdminVisibilityCard'
+import OrganizationsCard from '../../components/settings/OrganizationsCard'
 
 const MAX_LOGO_BYTES = 2 * 1024 * 1024
 const ACCEPTED_TYPES = ['image/png', 'image/jpeg', 'image/webp', 'image/svg+xml']
@@ -110,7 +112,9 @@ const SETTINGS_SECTIONS = [
   { id: 'visibility', label: 'Visibility', description: "Which Admins see which Admin's tasks.", icon: Eye, tone: 'primary' },
   { id: 'departments', label: 'Departments', description: 'Group staff and filter reports.', icon: Building2, tone: 'warning' },
   { id: 'categories', label: 'Categories', description: 'Classify tasks in the Add Task form.', icon: Tag, tone: 'neutral' },
-  { id: 'database', label: 'Database', description: 'Backup and restore the live data.', icon: DatabaseBackup, tone: 'error' },
+  // Platform-admin only (multi-org) — filtered out for everyone else in SettingsPage.
+  { id: 'organizations', label: 'Organizations', description: 'Create and manage organizations.', icon: Network, tone: 'primary', platformOnly: true },
+  { id: 'database', label: 'Database', description: 'Backup and restore the whole database (all organizations).', icon: DatabaseBackup, tone: 'error', platformOnly: true },
   { id: 'notify', label: 'Send Notification', description: 'Push a custom message to staff.', icon: Send, tone: 'primary' },
   { id: 'whatsapp', label: 'WhatsApp', description: 'Connection status and message templates.', icon: MessageCircle, tone: 'success' },
 ]
@@ -178,8 +182,13 @@ export default function SettingsPage() {
   // linkable/back-button-friendly rather than plain component state — the
   // hub (grid of SettingsSectionCard tiles) shows when this is unset.
   const [searchParams, setSearchParams] = useSearchParams()
-  const activeSection = searchParams.get('section')
-  const activeSectionDef = SETTINGS_SECTIONS.find((s) => s.id === activeSection) || null
+  const visibleSections = SETTINGS_SECTIONS.filter((s) => !s.platformOnly || appUser?.isPlatformAdmin)
+  const requestedSection = searchParams.get('section')
+  // A platform-only ?section= for someone who isn't a platform admin falls back to the hub.
+  const activeSection = SETTINGS_SECTIONS.some((s) => s.id === requestedSection && s.platformOnly && !appUser?.isPlatformAdmin)
+    ? null
+    : requestedSection
+  const activeSectionDef = visibleSections.find((s) => s.id === activeSection) || null
   const openSection = (id) => setSearchParams({ section: id })
   const closeSection = () => setSearchParams({}, { replace: true })
 
@@ -485,7 +494,7 @@ export default function SettingsPage() {
 
       {!activeSection && (
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          {SETTINGS_SECTIONS.map((section) => (
+          {visibleSections.map((section) => (
             <SettingsSectionCard
               key={section.id}
               section={section}
@@ -812,6 +821,8 @@ export default function SettingsPage() {
       )}
 
       {activeSection === 'whatsapp' && <WhatsAppSettingsCard />}
+
+      {activeSection === 'organizations' && appUser?.isPlatformAdmin && <OrganizationsCard />}
 
       <UserFormModal
         open={userModalOpen}

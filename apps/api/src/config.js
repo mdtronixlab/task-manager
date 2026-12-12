@@ -58,6 +58,7 @@ export const ID_PREFIX = {
   LOG: 'LOG',
   PUSH_SUBSCRIPTION: 'PSH',
   WHATSAPP_MESSAGE: 'WAM',
+  ORGANIZATION: 'ORG',
 };
 
 // whatsappService.js sendToUser — which automatic (or manual) trigger sent
@@ -111,7 +112,14 @@ export const ACTIVITY_ACTIONS = {
   CATEGORY_UPDATED: 'CATEGORY_UPDATED',
   CUSTOM_NOTIFICATION_SENT: 'CUSTOM_NOTIFICATION_SENT',
   DATABASE_BACKUP_CREATED: 'DATABASE_BACKUP_CREATED',
+  ORGANIZATION_CREATED: 'ORGANIZATION_CREATED',
+  ORGANIZATION_UPDATED: 'ORGANIZATION_UPDATED',
 };
+
+/** True when this (normalized) email may manage organizations — see config.platformAdminEmails. */
+export function isPlatformAdminEmail(email) {
+  return config.platformAdminEmails.includes(String(email || '').trim().toLowerCase());
+}
 
 function requiredEnv(key) {
   const value = process.env[key];
@@ -127,6 +135,13 @@ export const config = {
   firebaseProjectId: () => requiredEnv('FIREBASE_PROJECT_ID'),
   bootstrapAdminEmail: process.env.BOOTSTRAP_ADMIN_EMAIL || null,
   bootstrapAdminName: process.env.BOOTSTRAP_ADMIN_NAME || null,
+  // Who may create/deactivate organizations (routes/organizations.js) and
+  // run whole-database backup/restore. Comma-separated emails; defaults to
+  // BOOTSTRAP_ADMIN_EMAIL so an existing install needs no new env var.
+  platformAdminEmails: (process.env.PLATFORM_ADMIN_EMAILS || process.env.BOOTSTRAP_ADMIN_EMAIL || '')
+    .split(',')
+    .map((e) => e.trim().toLowerCase())
+    .filter(Boolean),
   // Web Push (generate with `npx web-push generate-vapid-keys`, or
   // node -e "console.log(require('web-push').generateVAPIDKeys())").
   // Optional at startup — pushService only requires these once a push

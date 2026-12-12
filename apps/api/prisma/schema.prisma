@@ -14,13 +14,36 @@ datasource db {
   url      = env("DATABASE_URL")
 }
 
+// Multi-organization (tenancy). Every tenant-owned table below carries an
+// `orgId`; src/lib/tenant.js's org-scoped Prisma extension injects it into
+// every query automatically from the request's org context, and refuses to
+// run a tenant query with no org context at all, so a forgotten filter
+// fails loudly instead of leaking another org's data. Existing single-org
+// data was migrated into ORG_000001.
+//
+// A person who belongs to several orgs has one `users` row per org (same
+// email, different orgId) — that row *is* their membership: role,
+// department, phone and weekly off are all per org.
+model Organization {
+  id        Int      @id @default(autoincrement())
+  orgId     String   @unique
+  name      String
+  slug      String   @unique
+  active    Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@map("organizations")
+}
+
 // rules.md §7 — initial roles.
 // STAFF | SUPER_ADMIN
 model User {
   id           Int      @id @default(autoincrement())
   userId       String   @unique
+  orgId        String
   name         String
-  email        String   @unique
+  email        String
   role         String
   departmentId String?
   designation  String?
@@ -40,7 +63,7 @@ model User {
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
 
-  department          Department?          @relation(fields: [departmentId], references: [departmentId])
+  department          Department?           @relation(fields: [departmentId], references: [departmentId])
   tasks               Task[]
   activityLogs        ActivityLog[]
   pushSubscriptions   PushSubscription[]
@@ -48,6 +71,8 @@ model User {
   visibleAdminGrants  AdminTaskVisibility[] @relation("AdminVisibilityViewer")
   grantedToAdmins     AdminTaskVisibility[] @relation("AdminVisibilityTarget")
 
+  @@unique([orgId, email])
+  @@index([email])
   @@map("users")
 }
 
@@ -58,6 +83,7 @@ model User {
 // see taskService.js's getTasks). One row = "viewer may see target's tasks".
 model AdminTaskVisibility {
   id        Int      @id @default(autoincrement())
+  orgId     String
   viewerId  String
   targetId  String
   createdAt DateTime @default(now())
@@ -66,6 +92,7 @@ model AdminTaskVisibility {
   target User @relation("AdminVisibilityTarget", fields: [targetId], references: [userId], onDelete: Cascade)
 
   @@unique([viewerId, targetId])
+  @@index([orgId])
   @@map("admin_task_visibility")
 }
 
@@ -73,24 +100,25 @@ model AdminTaskVisibility {
 // code (src/config.js), not at the schema level, so validation errors stay
 // under our own control (rules.md §27).
 model Task {
-  id          Int       @id @default(autoincrement())
-  taskId      String    @unique
-  userId      String
-  taskDate    String
-  title       String
-  description String?
-  categoryId  String?
-  priority    String    @default("MEDIUM")
-  status      String    @default("PENDING")
+  id                 Int       @id @default(autoincrement())
+  taskId             String    @unique
+  orgId              String
+  userId             String
+  taskDate           String
+  title              String
+  description        String?
+  categoryId         String?
+  priority           String    @default("MEDIUM")
+  status             String    @default("PENDING")
   // "HH:mm" 24h, org-local — optional (prd.md §25 V2 "Due times"). Drives
   // taskDueReminderService's push at that minute; dueReminderSentAt guards
   // against sending it twice.
-  dueTime           String?
-  dueReminderSentAt DateTime?
-  createdAt         DateTime  @default(now())
-  updatedAt         DateTime  @updatedAt
-  startedAt         DateTime?
-  completedAt       DateTime?
+  dueTime            String?
+  dueReminderSentAt  DateTime?
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
+  startedAt          DateTime?
+  completedAt        DateTime?
   // Best-effort GPS fix taken client-side at the moment a staff member
   // completes their own task (never on an admin-driven status change — only
   // self-completion ever reaches this). Null whenever permission was denied,
@@ -102,18 +130,20 @@ model Task {
   completionAccuracy Float? // meters, from GeolocationPosition.coords.accuracy
   // Soft delete (rules.md §25) — kept for administrative auditing instead of
   // a hard delete; excluded from every normal task query (deletedAt: null).
-  deletedAt DateTime?
+  deletedAt          DateTime?
 
   user         User          @relation(fields: [userId], references: [userId])
   category     Category?     @relation(fields: [categoryId], references: [categoryId])
   activityLogs ActivityLog[]
 
+  @@index([orgId, taskDate])
   @@map("tasks")
 }
 
 model Category {
   id          Int      @id @default(autoincrement())
   categoryId  String   @unique
+  orgId       String
   name        String
   description String?
   active      Boolean  @default(true)
@@ -121,19 +151,22 @@ model Category {
 
   tasks Task[]
 
+  @@index([orgId])
   @@map("categories")
 }
 
 model Department {
-  id          Int      @id @default(autoincrement())
-  departmentId String  @unique
-  name        String
-  description String?
-  active      Boolean  @default(true)
-  createdAt   DateTime @default(now())
+  id           Int      @id @default(autoincrement())
+  departmentId String   @unique
+  orgId        String
+  name         String
+  description  String?
+  active       Boolean  @default(true)
+  createdAt    DateTime @default(now())
 
   users User[]
 
+  @@index([orgId])
   @@map("departments")
 }
 
@@ -141,6 +174,7 @@ model Department {
 model ActivityLog {
   id        Int      @id @default(autoincrement())
   logId     String   @unique
+  orgId     String
   userId    String
   taskId    String?
   action    String
@@ -153,16 +187,19 @@ model ActivityLog {
   user User  @relation(fields: [userId], references: [userId])
   task Task? @relation(fields: [taskId], references: [taskId])
 
+  @@index([orgId, timestamp])
   @@map("activity_log")
 }
 
 model Setting {
   id          Int      @id @default(autoincrement())
-  key         String   @unique
+  orgId       String
+  key         String
   value       String
   description String?
   updatedAt   DateTime @updatedAt
 
+  @@unique([orgId, key])
   @@map("settings")
 }
 
@@ -173,14 +210,17 @@ model Setting {
 model PushSubscription {
   id             Int      @id @default(autoincrement())
   subscriptionId String   @unique
+  orgId          String
   userId         String
-  endpoint       String   @unique
+  endpoint       String
   p256dh         String
   auth           String
   createdAt      DateTime @default(now())
 
   user User @relation(fields: [userId], references: [userId])
 
+  @@unique([userId, endpoint])
+  @@index([orgId])
   @@map("push_subscriptions")
 }
 
@@ -197,6 +237,7 @@ model PushSubscription {
 model WhatsAppMessageLog {
   id         Int      @id @default(autoincrement())
   logId      String   @unique
+  orgId      String
   userId     String
   phone      String
   kind       String
@@ -207,8 +248,9 @@ model WhatsAppMessageLog {
 
   user User @relation(fields: [userId], references: [userId])
 
-  @@map("whatsapp_message_logs")
   @@index([createdAt])
+  @@index([orgId])
+  @@map("whatsapp_message_logs")
 }
 
 // Backs generateId() (src/lib/ids.js) — a dedicated counters table instead

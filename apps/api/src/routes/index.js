@@ -8,6 +8,7 @@ import reportsRouter from './reports.js';
 import settingsRouter from './settings.js';
 import activityLogsRouter from './activityLogs.js';
 import pushRouter from './push.js';
+import organizationsRouter from './organizations.js';
 
 const router = Router();
 
@@ -24,5 +25,6 @@ router.use('/reports', reportsRouter);
 router.use('/settings', settingsRouter);
 router.use('/activity-logs', activityLogsRouter);
 router.use('/push', pushRouter);
+router.use('/organizations', organizationsRouter);
 
 export default router;

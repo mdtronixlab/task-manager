@@ -80,13 +80,21 @@ function BottomNavLink({ link }) {
  *   header "Add Task" button), same as it always has.
  */
 export default function AppShell({ navLinks, maxWidthClassName = 'max-w-5xl', brandExtra, quickAction, children }) {
-  const { appUser, signOut } = useAuth()
+  const { appUser, signOut, switchOrganization } = useAuth()
   const { pathname } = useLocation()
   const mainRef = useRef(null)
   useAnimationReplay(mainRef, pathname)
 
   const profileMenu = (
-    <ProfileMenu name={appUser?.name} email={appUser?.email} avatarUrl={appUser?.avatar} onSignOut={signOut} />
+    <ProfileMenu
+      name={appUser?.name}
+      email={appUser?.email}
+      avatarUrl={appUser?.avatar}
+      onSignOut={signOut}
+      organization={appUser?.organization}
+      memberships={appUser?.memberships}
+      onSwitchOrganization={switchOrganization}
+    />
   )
 
   return (

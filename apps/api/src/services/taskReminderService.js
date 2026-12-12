@@ -16,6 +16,7 @@
 // codebase's preference for built-in Intl over a date/scheduling library.
 
 import { prisma } from '../db.js';
+import { forEachActiveOrg } from '../lib/orgs.js';
 import { ROLES } from '../config.js';
 import { getOrgTimezone, today } from '../lib/time.js';
 import { isPushConfigured, sendTaskReminder } from './pushService.js';
@@ -27,7 +28,8 @@ const CHECK_INTERVAL_MS = 60 * 1000;
 // `${date}-${minuteOfDay}` of the most recently fired slot — guards against
 // firing twice for the same slot (e.g. two ticks landing in the same
 // minute) without needing any DB state.
-let lastFiredSlot = null;
+// Per organization (orgId -> slot key), since each org has its own schedule.
+const lastFiredSlot = new Map();
 let intervalHandle = null;
 
 async function currentOrgMinuteOfDay() {
@@ -87,7 +89,7 @@ export async function runTaskReminderSweep(templateId = null) {
   return { staffCount: staff.length, pendingCount: pending.length, notified };
 }
 
-async function tick() {
+async function tickForOrg(org) {
   const { taskReminderSchedules } = await getWhatsAppScheduleSettings();
   if (taskReminderSchedules.length === 0) return;
 
@@ -97,14 +99,18 @@ async function tick() {
 
   const date = await today();
   const slotKey = `${date}-${minuteOfDay}`;
-  if (slotKey === lastFiredSlot) return;
-  lastFiredSlot = slotKey;
+  if (slotKey === lastFiredSlot.get(org.orgId)) return;
+  lastFiredSlot.set(org.orgId, slotKey);
 
   try {
     await runTaskReminderSweep(schedule.templateId);
   } catch (err) {
     console.error('[taskReminderService] sweep failed:', err);
   }
+}
+
+function tick() {
+  return forEachActiveOrg(tickForOrg, 'taskReminderService');
 }
 
 /** Starts the reminder loop. Call once at process startup (server.js). */
@@ -121,5 +127,5 @@ export function startTaskReminderScheduler() {
 export function stopTaskReminderScheduler() {
   clearInterval(intervalHandle);
   intervalHandle = null;
-  lastFiredSlot = null;
+  lastFiredSlot.clear();
 }

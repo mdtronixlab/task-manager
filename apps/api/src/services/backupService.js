@@ -14,7 +14,7 @@ import path from 'node:path';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { PrismaClient } from '@prisma/client';
-import { prisma } from '../db.js';
+import { rawPrisma as prisma } from '../db.js';
 import { getDatabaseFilePath, getApiRootDir } from '../lib/dbPath.js';
 import { ValidationError } from '../lib/errors.js';
 import { logActivity } from '../activityLog.js';

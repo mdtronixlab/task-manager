@@ -14,6 +14,7 @@
 // that without a cron dependency.
 
 import { prisma } from '../db.js';
+import { forEachActiveOrg } from '../lib/orgs.js';
 import { ROLES, TASK_STATUS } from '../config.js';
 import { getOrgTimezone, today } from '../lib/time.js';
 import { isPushConfigured, sendTaskCompletionReminder } from './pushService.js';
@@ -24,7 +25,8 @@ const CHECK_INTERVAL_MS = 60 * 1000;
 
 // `${date}-${minuteOfDay}` of the most recently fired slot — same
 // same-minute double-fire guard as taskReminderService.js.
-let lastFiredSlot = null;
+// Per organization (orgId -> slot key), since each org has its own schedule.
+const lastFiredSlot = new Map();
 let intervalHandle = null;
 
 async function currentOrgMinuteOfDay() {
@@ -88,7 +90,7 @@ export async function runTaskCompletionReminderSweep(templateId = null) {
   return { staffCount: staff.length, pendingCount: pending.length, notified };
 }
 
-async function tick() {
+async function tickForOrg(org) {
   const { taskCompletionReminderSchedules } = await getWhatsAppScheduleSettings();
   if (taskCompletionReminderSchedules.length === 0) return;
 
@@ -98,14 +100,18 @@ async function tick() {
 
   const date = await today();
   const slotKey = `${date}-${minuteOfDay}`;
-  if (slotKey === lastFiredSlot) return;
-  lastFiredSlot = slotKey;
+  if (slotKey === lastFiredSlot.get(org.orgId)) return;
+  lastFiredSlot.set(org.orgId, slotKey);
 
   try {
     await runTaskCompletionReminderSweep(schedule.templateId);
   } catch (err) {
     console.error('[taskCompletionReminderService] sweep failed:', err);
   }
+}
+
+function tick() {
+  return forEachActiveOrg(tickForOrg, 'taskCompletionReminderService');
 }
 
 /** Starts the reminder loop. Call once at process startup (server.js). */
@@ -122,5 +128,5 @@ export function startTaskCompletionReminderScheduler() {
 export function stopTaskCompletionReminderScheduler() {
   clearInterval(intervalHandle);
   intervalHandle = null;
-  lastFiredSlot = null;
+  lastFiredSlot.clear();
 }

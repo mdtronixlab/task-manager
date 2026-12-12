@@ -8,6 +8,7 @@
 // the local time every tick tracks that without a cron dependency.
 
 import { prisma } from '../db.js';
+import { forEachActiveOrg } from '../lib/orgs.js';
 import { getOrgTimezone, today } from '../lib/time.js';
 import { TASK_STATUS } from '../config.js';
 import { isPushConfigured, sendTaskDueReminder } from './pushService.js';
@@ -83,11 +84,7 @@ export async function runTaskDueReminderSweep() {
 }
 
 async function tick() {
-  try {
-    await runTaskDueReminderSweep();
-  } catch (err) {
-    console.error('[taskDueReminderService] sweep failed:', err);
-  }
+  await forEachActiveOrg(() => runTaskDueReminderSweep(), 'taskDueReminderService');
 }
 
 /** Starts the reminder loop. Call once at process startup (server.js). */
