@@ -157,20 +157,70 @@ export async function createOrganization(platformAdminEmail, data = {}) {
 }
 
 /**
- * Renames or (de)activates an organization. A deactivated org's members
+ * Edits an organization: renames it (its APPLICATION_NAME setting follows,
+ * so the header and branding show the new name), changes its short name,
+ * (de)activates it, or adds a Super Admin. A deactivated org's members
  * can't sign in to it and its reminders stop; nothing is deleted.
- * @param {{name?: string, active?: boolean}} data
+ * @param {{name?: string, slug?: string, active?: boolean, addSuperAdminEmail?: string}} data
  */
 export async function updateOrganization(platformAdminEmail, orgId, data = {}) {
   const org = await rawPrisma.organization.findUnique({ where: { orgId: String(orgId) } });
   if (!org) throw NotFound('Organization not found.');
 
   const updates = {};
-  if (data.name !== undefined) updates.name = requireString(data.name, 'Organization name', 100);
+  if (data.name !== undefined) {
+    const name = requireString(data.name, 'Organization name', 100).trim();
+    if (name !== org.name) updates.name = name;
+  }
+  if (data.slug !== undefined) {
+    const slug = String(data.slug).trim().toLowerCase();
+    if (!SLUG_PATTERN.test(slug)) {
+      throw ValidationError('Short name may only use lowercase letters, numbers and dashes.');
+    }
+    if (slug !== org.slug) {
+      const taken = await rawPrisma.organization.findUnique({ where: { slug } });
+      if (taken && taken.orgId !== org.orgId) throw ValidationError(`The short name "${slug}" is already taken.`);
+      updates.slug = slug;
+    }
+  }
   if (data.active !== undefined) updates.active = Boolean(data.active);
-  if (Object.keys(updates).length === 0) return shapeOrganization(org);
 
-  const updated = await rawPrisma.organization.update({ where: { orgId: org.orgId }, data: updates });
-  console.log(`[organizationService] ${platformAdminEmail} updated organization ${org.orgId}:`, updates);
+  let addSuperAdminEmail = null;
+  if (data.addSuperAdminEmail !== undefined && data.addSuperAdminEmail !== null && String(data.addSuperAdminEmail).trim()) {
+    addSuperAdminEmail = String(data.addSuperAdminEmail).trim().toLowerCase();
+    if (!EMAIL_PATTERN.test(addSuperAdminEmail)) throw ValidationError('Enter a valid Super Admin email address.');
+  }
+
+  const updated = Object.keys(updates).length
+    ? await rawPrisma.organization.update({ where: { orgId: org.orgId }, data: updates })
+    : org;
+
+  if (updates.name || addSuperAdminEmail) {
+    await runWithOrg(org.orgId, async () => {
+      if (updates.name) {
+        await prisma.setting.upsert({
+          where: { orgId_key: { orgId: org.orgId, key: 'APPLICATION_NAME' } },
+          update: { value: updates.name },
+          create: { key: 'APPLICATION_NAME', value: updates.name, description: 'Application display name' },
+        });
+      }
+      if (addSuperAdminEmail) {
+        const member = await ensureMember(addSuperAdminEmail, { role: ROLES.SUPER_ADMIN });
+        if (member.role !== ROLES.SUPER_ADMIN || !member.active) {
+          await prisma.user.update({
+            where: { userId: member.userId },
+            data: { role: ROLES.SUPER_ADMIN, active: true },
+          });
+        }
+      }
+    });
+  }
+
+  if (Object.keys(updates).length || addSuperAdminEmail) {
+    console.log(`[organizationService] ${platformAdminEmail} updated organization ${org.orgId}:`, {
+      ...updates,
+      ...(addSuperAdminEmail ? { addSuperAdminEmail } : {}),
+    });
+  }
   return shapeOrganization(updated);
 }

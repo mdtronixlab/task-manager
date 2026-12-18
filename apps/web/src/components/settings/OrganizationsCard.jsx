@@ -4,19 +4,23 @@ import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from '.
 import Button from '../Button'
 import Badge from '../Badge'
 import Input from '../Input'
+import Modal from '../Modal'
 import LoadingState from '../LoadingState'
 import ErrorState from '../ErrorState'
 import { useToast } from '../../context/ToastContext'
 import { useAuth } from '../../context/AuthContext'
+import { useBranding } from '../../context/BrandingContext'
 import { getOrganizations, createOrganization, updateOrganization } from '../../services/organizations'
 
 const EMPTY_FORM = { name: '', superAdminEmail: '', addMe: true }
+const EMPTY_EDIT = { name: '', slug: '', addSuperAdminEmail: '' }
 
 /**
  * Settings > Organizations (platform admins only — PLATFORM_ADMIN_EMAILS
  * on the API). Lists every organization, creates a new one with its first
  * Super Admin, and deactivates/reactivates one. That Super Admin then adds
- * the org's own members from Settings > Team, same as today.
+ * the org's own members from Settings > Team, same as today. Edit renames
+ * an org, changes its short name or adds another Super Admin.
  */
 export default function OrganizationsCard() {
   const { showToast } = useToast()
@@ -28,6 +32,11 @@ export default function OrganizationsCard() {
   const [formError, setFormError] = useState(null)
   const [creating, setCreating] = useState(false)
   const [togglingId, setTogglingId] = useState(null)
+  const { refresh: refreshBranding } = useBranding()
+  const [editing, setEditing] = useState(null)
+  const [editForm, setEditForm] = useState(EMPTY_EDIT)
+  const [editError, setEditError] = useState(null)
+  const [saving, setSaving] = useState(false)
 
   const load = useCallback(async () => {
     setLoading(true)
@@ -75,6 +84,45 @@ export default function OrganizationsCard() {
       showToast(err.message || 'Could not update the organization.', { tone: 'error' })
     } finally {
       setTogglingId(null)
+    }
+  }
+
+  function openEdit(org) {
+    setEditing(org)
+    setEditForm({ name: org.name, slug: org.slug, addSuperAdminEmail: '' })
+    setEditError(null)
+  }
+
+  const closeEdit = useCallback(() => {
+    if (!saving) setEditing(null)
+  }, [saving])
+
+  async function handleSave(event) {
+    event.preventDefault()
+    if (!editing) return
+    setEditError(null)
+    const changes = {}
+    const name = editForm.name.trim()
+    const slug = editForm.slug.trim().toLowerCase()
+    const email = editForm.addSuperAdminEmail.trim()
+    if (name !== editing.name) changes.name = name
+    if (slug !== editing.slug) changes.slug = slug
+    if (email) changes.addSuperAdminEmail = email
+    if (Object.keys(changes).length === 0) {
+      setEditing(null)
+      return
+    }
+    setSaving(true)
+    try {
+      const org = await updateOrganization(editing.orgId, changes)
+      showToast(`${org.name} updated.`)
+      if (editing.orgId === appUser?.organization?.orgId) refreshBranding?.()
+      setEditing(null)
+      await load()
+    } catch (err) {
+      setEditError(err.message || 'Could not update the organization. Please try again.')
+    } finally {
+      setSaving(false)
     }
   }
 
@@ -128,9 +176,17 @@ export default function OrganizationsCard() {
                             Open
                           </Button>
                         )}
+                        <Button variant="secondary" onClick={() => openEdit(org)}>
+                          Edit
+                        </Button>
                         <Button
                           variant="ghost"
                           disabled={togglingId === org.orgId || org.orgId === appUser?.organization?.orgId}
+                          title={
+                            org.orgId === appUser?.organization?.orgId
+                              ? "You can't deactivate the organization you're using"
+                              : undefined
+                          }
                           onClick={() => toggleActive(org)}
                         >
                           {org.active ? 'Deactivate' : 'Reactivate'}
@@ -192,6 +248,54 @@ export default function OrganizationsCard() {
           </form>
         </CardContent>
       </Card>
+
+      <Modal
+        open={Boolean(editing)}
+        onClose={closeEdit}
+        title="Edit organization"
+        description={editing ? `Changes apply to ${editing.name} for everyone in it.` : undefined}
+        footer={
+          <>
+            <Button variant="secondary" onClick={closeEdit} disabled={saving}>
+              Cancel
+            </Button>
+            <Button type="submit" form="org-edit-form" loading={saving} loadingText="Saving…">
+              Save changes
+            </Button>
+          </>
+        }
+      >
+        <form id="org-edit-form" onSubmit={handleSave} className="flex flex-col gap-4">
+          <Input
+            label="Organization name"
+            required
+            value={editForm.name}
+            onChange={(e) => setEditForm((f) => ({ ...f, name: e.target.value }))}
+            maxLength={100}
+            hint="Also shown as the app name in the header for this organization."
+          />
+          <Input
+            label="Short name"
+            required
+            value={editForm.slug}
+            onChange={(e) => setEditForm((f) => ({ ...f, slug: e.target.value }))}
+            maxLength={40}
+            hint="Lowercase letters, numbers and dashes."
+          />
+          <Input
+            label="Add a Super Admin (email)"
+            type="email"
+            value={editForm.addSuperAdminEmail}
+            onChange={(e) => setEditForm((f) => ({ ...f, addSuperAdminEmail: e.target.value }))}
+            hint="Optional. A Google account email. If they're already a member, they become a Super Admin."
+          />
+          {editError && (
+            <p role="alert" className="text-body-sm text-error">
+              {editError}
+            </p>
+          )}
+        </form>
+      </Modal>
     </div>
   )
 }

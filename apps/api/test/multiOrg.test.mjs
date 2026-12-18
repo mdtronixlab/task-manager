@@ -128,6 +128,38 @@ test('same email added to org 2 by its super admin', async () => {
   assert.equal(me.json.data.memberships.length, 2);
 });
 
+test('platform admin renames org 2 and changes its short name', async () => {
+  const r = await call('PATCH', `/organizations/${org2}`, { as: SA1, body: { name: 'Renamed Co', slug: 'renamed-co' } });
+  assert.equal(r.status, 200, JSON.stringify(r.json));
+  assert.equal(r.json.data.name, 'Renamed Co');
+  assert.equal(r.json.data.slug, 'renamed-co');
+  const pub = await call('GET', `/settings/public?org=${org2}`);
+  assert.equal(pub.json.data.applicationName, 'Renamed Co');
+});
+
+test('a short name already used by another org is refused', async () => {
+  const org1 = await rawPrisma.organization.findUnique({ where: { orgId: 'ORG_000001' } });
+  const r = await call('PATCH', `/organizations/${org2}`, { as: SA1, body: { slug: org1.slug } });
+  assert.equal(r.status, 400, JSON.stringify(r.json));
+});
+
+test('addSuperAdminEmail adds a new Super Admin and promotes an existing member', async () => {
+  const fresh = 'newboss@org2.test';
+  const r = await call('PATCH', `/organizations/${org2}`, { as: SA1, body: { addSuperAdminEmail: fresh } });
+  assert.equal(r.status, 200, JSON.stringify(r.json));
+  assert.ok(r.json.data.superAdmins.some((a) => a.email === fresh));
+  const added = await rawPrisma.user.findFirst({ where: { orgId: org2, email: fresh } });
+  assert.equal(added.role, 'SUPER_ADMIN');
+
+  const r2 = await call('PATCH', `/organizations/${org2}`, { as: SA1, body: { addSuperAdminEmail: STAFF1 } });
+  assert.equal(r2.status, 200, JSON.stringify(r2.json));
+  const promoted = await rawPrisma.user.findFirst({ where: { orgId: org2, email: STAFF1 } });
+  assert.equal(promoted.role, 'SUPER_ADMIN');
+  assert.equal(promoted.active, true);
+  const inOrg1 = await rawPrisma.user.findFirst({ where: { orgId: 'ORG_000001', email: STAFF1 } });
+  assert.notEqual(inOrg1.role, 'SUPER_ADMIN');
+});
+
 test('deactivated org refuses sign-in', async () => {
   await call('PATCH', `/organizations/${org2}`, { as: SA1, body: { active: false } });
   const r = await call('GET', '/users/me', { as: SA2, org: org2 });
